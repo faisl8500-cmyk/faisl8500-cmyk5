@@ -5409,7 +5409,8 @@ async function loginWithBiometric() {
     // ابحث عن بيانات بصمة محفوظة
     const lastUserId = localStorage.getItem('biometric_last_user');
     if (!lastUserId) {
-        showMessage('⚠️ لم يتم تسجيل بصمة بعد. ادخل بكلمة المرور أولاً ثم فعّل البصمة من إعداداتك.', true);
+        resetBiometricDeclined();
+        showMessage('⚠️ لم يتم تسجيل بصمة بعد. ادخل بكلمة المرور وستظهر لك رسالة التفعيل.', true);
         return;
     }
 
@@ -5446,7 +5447,9 @@ async function loginWithBiometric() {
         const user = users.find(u => u.id === credData.userId);
         if (!user) {
             hideLoadingOverlay();
-            showMessage('❌ لم يتم العثور على الحساب المرتبط بهذه البصمة', true);
+            clearBiometricData(credData.userId);
+            resetBiometricDeclined();
+            showMessage('⚠️ الحساب المرتبط بالبصمة محذوف. ادخل بكلمة المرور ثم فعّل البصمة', true);
             return;
         }
 
@@ -5472,14 +5475,18 @@ async function promptBiometricRegistration(userId, username) {
     if (!supported) return;
 
     // لا تسأل مرة أخرى إن كانت مسجلة مسبقاً
-    if (localStorage.getItem('biometric_cred_' + userId)) return;
+    if (localStorage.getItem('biometric_cred_' + userId) && localStorage.getItem('biometric_last_user') === userId) return;
     // لا تسأل إن رفض المستخدم من قبل
     if (localStorage.getItem('biometric_declined_' + userId)) return;
 
     setTimeout(() => {
         showConfirmModal(
             '👆 هل تريد تفعيل الدخول بالبصمة لهذا الجهاز؟\nبعد التفعيل لن تحتاج لكلمة المرور في المرات القادمة.',
-            async () => {
+            async (confirmed) => {
+                if (!confirmed) {
+                    localStorage.setItem('biometric_declined_' + userId, '1');
+                    return;
+                }
                 const ok = await registerBiometric(userId, username);
                 if (ok) showMessage('✅ تم تفعيل الدخول بالبصمة بنجاح');
                 else showMessage('❌ تعذر تفعيل البصمة على هذا الجهاز', true);
@@ -5489,6 +5496,22 @@ async function promptBiometricRegistration(userId, username) {
             }
         );
     }, 1500);
+}
+
+// حذف بيانات بصمة مستخدم من هذا الجهاز
+function clearBiometricData(userId) {
+    localStorage.removeItem('biometric_cred_' + userId);
+    localStorage.removeItem('biometric_declined_' + userId);
+    if (localStorage.getItem('biometric_last_user') === userId) {
+        localStorage.removeItem('biometric_last_user');
+    }
+}
+
+// إلغاء حالة "رفض التفعيل" حتى يظهر السؤال من جديد
+function resetBiometricDeclined() {
+    Object.keys(localStorage)
+        .filter(k => k.startsWith('biometric_declined_'))
+        .forEach(k => localStorage.removeItem(k));
 }
 
 // ===== نهاية دوال البصمة =====
@@ -5826,6 +5849,7 @@ async function deleteUserPrompt(userId, username) {
             if (confirmed) {
                 users = users.filter(u => u.id !== userId);
                 await saveUsersToFirebase();
+                clearBiometricData(userId);
                 displayUsersList();
                 showMessage(`✅ تم حذف المستخدم "${username}" بنجاح`);
                 await addAuditLog('حذف مستخدم', 'user', userId, username, `تم حذف المستخدم بواسطة ${currentUser.name}`);
