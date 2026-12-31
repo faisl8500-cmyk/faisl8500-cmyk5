@@ -13755,6 +13755,7 @@ function botSay(text, mine) {
 }
 
 function botToggle() {
+    if (currentUser?.role !== 'admin') return;
     const box = document.getElementById('botBox');
     const open = box.style.display === 'none';
     box.style.display = open ? 'flex' : 'none';
@@ -13872,17 +13873,17 @@ function botAnswer(question) {
 function botSend() {
     const input = document.getElementById('botInput');
     const text = input.value.trim();
-    if (!text || !currentUser) return;
+    if (!text || currentUser?.role !== 'admin') return;
     input.value = '';
     botSay(text, true);
     const answer = botAnswer(text);
     if (answer) botSay(answer);
 }
 
-// يظهر المساعد بعد تسجيل الدخول فقط
+// يظهر المساعد للمدير فقط بعد تسجيل الدخول
 setInterval(() => {
     const login = document.getElementById('loginPage');
-    const show = !!currentUser && login && getComputedStyle(login).display === 'none';
+    const show = !!currentUser && currentUser.role === 'admin' && login && getComputedStyle(login).display === 'none';
     document.getElementById('botBtn').style.display = show ? 'block' : 'none';
     if (!show) {
         document.getElementById('botBox').style.display = 'none';
