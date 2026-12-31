@@ -3930,6 +3930,23 @@ html[data-theme="default"] #loginPage {
                         <span class="report-btn-icon">🕊️</span>
                         تقارير الشهداء والجرحى
                     </button>
+                    <button class="report-btn branch-btn" onclick="exDashboard()">
+                        <span class="report-btn-icon">📈</span>
+                        لوحة الإحصائيات
+                    </button>
+                    <button class="report-btn branch-btn" onclick="exRetirement()">
+                        <span class="report-btn-icon">⏳</span>
+                        تنبيهات التقاعد
+                    </button>
+                    <button class="report-btn branch-btn" onclick="exPromotion()">
+                        <span class="report-btn-icon">🎖️</span>
+                        تنبيهات الترقية
+                    </button>
+                    <input id="exYears" type="number" min="1" placeholder="سنوات الترقية" style="padding:8px;width:130px;">
+                    <button class="report-btn branch-btn" onclick="exQuality()">
+                        <span class="report-btn-icon">🧹</span>
+                        فحص البيانات
+                    </button>
                     <button class="report-btn branch-btn" onclick="openCustomReport()">
                         <span class="report-btn-icon">🧩</span>
                         تقرير عام مخصص
@@ -7812,6 +7829,89 @@ function crGenerate() {
     window._crWidths = {headers: headers.join('|'), list: ['40px', ...chosen.map(f => f.width)]};
     document.getElementById('crModal').remove();
     showReportTable(headers, rows);
+}
+
+// ===== اللوحة والتنبيهات وفحص البيانات =====
+const exGroups = () => [['عسكري', militaries, 'military'], ['مدني', civilians, 'civilian'], ['شهداء وجرحى', martyrs, 'martyr']];
+const exDead = s => ['شهيد.','شهيد عمليات','شهيد واجب'].includes(s);
+
+function exDashboard() {
+    const chart = (title, items) => {
+        const max = Math.max(1, ...items.map(i => i[1]));
+        return `<h3 style="margin:14px 0 6px;">${title}</h3>` + items.map(([k,v]) => `<div style="display:flex;gap:6px;align-items:center;margin:4px 0;"><span style="width:110px;font-size:13px;">${crEsc(k)}</span><span style="flex:1;"><span style="display:block;height:16px;border-radius:4px;background:#667eea;width:${v/max*100}%;"></span></span><b>${v}</b></div>`).join('');
+    };
+    const count = (list, key) => Object.entries(list.reduce((o,r) => { const k = r[key] || 'غير محدد'; o[k] = (o[k]||0)+1; return o; }, {})).sort((a,b) => b[1]-a[1]);
+    document.getElementById('reportFilterPanel').style.display = 'none';
+    document.getElementById('reportActions').style.display = 'none';
+    document.getElementById('reportContent').innerHTML =
+        chart('الأعداد العامة', [['العسكريين', militaries.length], ['المدنيين', civilians.length], ['الشهداء', martyrs.filter(m => exDead(m.status)).length], ['الجرحى', martyrs.filter(m => isInjuredStatus(m.status)).length]]) +
+        chart('العسكريين حسب الرتبة', count(militaries, 'rank')) +
+        chart('الشهداء والجرحى حسب الصفة', count(martyrs, 'status'));
+}
+
+function exShow(title, headers, rows, empty) {
+    if (!rows.length) { showMessage(empty); return; }
+    currentReportTitle = title;
+    showReportTable(['م', ...headers], rows.map((r,i) => [i+1, ...r.map(v => crEsc(v || '-'))]));
+}
+
+function exRetirement() {
+    const soldiers = ['جندي','جندي أول','نائب عريف','عريف','رع س','رع و'];
+    const year = new Date().getFullYear(), rows = [];
+    const retirementAge = {
+        'ملازم تان':        40,
+        'ملازم أول':        42,
+        'نقيب':             44,
+        'رائد':             48,
+        'مقدم':             50,
+        'عقيد':             55,
+        'عميد':             56,
+        'لواء':             57,
+        'ملازم تان شرف':    52,
+        'ملازم أول شرف':    52,
+        'نقيب شرف':         52,
+        'رائد شرف':         52,
+        'مقدم شرف':         52,
+        'عقيد شرف':         52,
+        'عميد شرف':         52
+    };
+    exGroups().forEach(([kind, list, type]) => list.forEach(r => {
+        const born = parseInt(r.birthDate);
+        if (!born) return;
+        if (type === 'martyr' && !['غير متقاعد','موقوف'].includes(r.employmentStatus)) return;
+        const limit = (type === 'civilian' || r.rank === 'موظف') ? 65 : soldiers.includes(r.rank) ? 50 : retirementAge[r.rank];
+        if (limit && year - born >= limit) rows.push([r.id, r.rank, r.name, kind, r.birthDate, year - born]);
+    }));
+    exShow('تنبيه: البالغين سن التقاعد', ['الرقم','الرتبة','الاسم','الفئة','تاريخ الميلاد','العمر'], rows, 'لا توجد حالات تقاعد');
+}
+
+function exPromotion() {
+    const years = Number(document.getElementById('exYears').value);
+    const limit = new Date(); limit.setDate(limit.getDate() + 90);
+    const rows = [];
+    exGroups().forEach(([kind, list, type]) => list.forEach(r => {
+        let due = null;
+        if (type === 'martyr') { if (r.promotionDueDate) due = new Date(r.promotionDueDate); }
+        else if (years > 0 && r.lastPromotionDate) { due = new Date(r.lastPromotionDate); due.setFullYear(due.getFullYear() + years); }
+        if (due && due <= limit) rows.push([r.id, r.rank, r.name, kind, due.toISOString().slice(0,10)]);
+    }));
+    if (!(years > 0)) showMessage('للعسكريين والمدنيين اكتب عدد سنوات الترقية', true);
+    exShow('تنبيه: استحقاق الترقية (خلال 90 يوماً أو قبلها)', ['الرقم','الرتبة','الاسم','الفئة','تاريخ الاستحقاق'], rows, 'لا توجد ترقيات مستحقة');
+}
+
+function exQuality() {
+    const seen = {}, ids = {}, rows = [];
+    exGroups().forEach(([kind, list]) => list.forEach(r => {
+        if (r.nationalId) seen[r.nationalId] = (seen[r.nationalId] || 0) + 1;
+        ids[kind + r.id] = (ids[kind + r.id] || 0) + 1;
+    }));
+    exGroups().forEach(([kind, list]) => list.forEach(r => {
+        const issues = [['nationalId','الرقم الوطني'],['birthDate','تاريخ الميلاد'],['phone','الهاتف']].filter(([k]) => !r[k]).map(([,t]) => 'ناقص ' + t);
+        if (seen[r.nationalId] > 1) issues.push('رقم وطني مكرر');
+        if (ids[kind + r.id] > 1) issues.push('رقم مكرر');
+        if (issues.length) rows.push([r.id, r.rank, r.name, kind, issues.join('، ')]);
+    }));
+    exShow('كشف البيانات الناقصة أو المكررة', ['الرقم','الرتبة','الاسم','الفئة','الملاحظات'], rows, 'البيانات سليمة');
 }
 
 function showReportTable(headers, rows) {
@@ -13636,6 +13736,7 @@ applyTheme(getCurrentTheme());
 <div id="botBox" dir="rtl" style="display:none;position:fixed;bottom:152px;right:12px;left:12px;max-width:380px;margin-left:auto;height:55vh;z-index:8001;background:#fff;color:#222;border-radius:14px;box-shadow:0 8px 30px rgba(0,0,0,.35);flex-direction:column;overflow:hidden;">
     <div style="background:#667eea;color:#fff;padding:10px;display:flex;justify-content:space-between;"><b>🤖 مساعد البرنامج</b><span onclick="botToggle()" style="cursor:pointer;">✖</span></div>
     <div id="botLog" style="flex:1;overflow-y:auto;padding:10px;"></div>
+    <div id="botQuick" style="display:flex;gap:6px;overflow-x:auto;padding:6px 8px;flex-shrink:0;"></div>
     <div style="display:flex;gap:6px;padding:8px;border-top:1px solid #ddd;">
         <input id="botInput" placeholder="اكتب سؤالك..." style="flex:1;padding:9px;" onkeydown="if(event.key==='Enter')botSend()">
         <button type="button" class="btn" onclick="botSend()">إرسال</button>
@@ -13657,23 +13758,101 @@ function botToggle() {
     const box = document.getElementById('botBox');
     const open = box.style.display === 'none';
     box.style.display = open ? 'flex' : 'none';
+    botQuick();
     if (open && !document.getElementById('botLog').children.length)
-        botSay('أهلاً بك. جرّب:\n• كم عدد الشهداء؟\n• ابحث محمد\n• ابحث 1234\n• افتح التقارير\n• تقرير مخصص\n• كيف أضيف سجل؟');
+        botSay('أهلاً بك. جرّب:\n• كم عدد الشهداء؟\n• اكتب أي اسم (محمد)\n• اكتب أي رقم (1234)\n• افتح التقارير\n• تقرير مخصص\n• كيف أضيف سجل؟');
+}
+
+function botResult(r, kind) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = `${r.name} | ${r.rank || '-'} | ${r.id} (${kind})`;
+    b.style.cssText = 'display:block;width:100%;text-align:right;padding:8px;margin:4px 0;border:1px solid #667eea;border-radius:8px;background:#fff;color:#222;';
+    b.onclick = () => {
+        const fields = CR_SOURCES[kind === 'عسكري' ? 'military' : kind === 'مدني' ? 'civilian' : 'martyr'].fields;
+        botSay('🪪 بطاقة ' + kind + '\n' + Object.entries(fields).filter(([k]) => r[k]).map(([k,label]) => `${label}: ${r[k]}`).join('\n'));
+    };
+    const log = document.getElementById('botLog');
+    log.appendChild(b);
+}
+
+const botAll = () => [['عسكري','military',militaries], ['مدني','civilian',civilians], ['شهداء وجرحى','martyr',martyrs]]
+    .flatMap(([kind, src, list]) => list.map(r => ({r, kind, src})));
+
+// قائمة نتائج: الضغط على أي اسم يعرض تفاصيله
+function botList(title, items) {
+    if (!items.length) return 'لم أجد نتائج.';
+    botSay(`${title}: ${items.length}`);
+    const log = document.getElementById('botLog');
+    items.forEach(({r, kind, src}) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.textContent = `${r.name} | ${r.rank || '-'} | ${r.id} (${kind})`;
+        b.style.cssText = 'display:block;width:100%;text-align:right;margin:3px 0;padding:8px;border:1px solid #ccd;border-radius:8px;background:#fff;color:#222;';
+        b.onclick = () => botDetails(r, src);
+        log.appendChild(b);
+    });
+    log.scrollTop = log.scrollHeight;
+    return '';
+}
+
+function botDetails(r, src) {
+    const isAdmin = currentUser && currentUser.role === 'admin';
+    const lines = Object.entries(CR_SOURCES[src].fields)
+        .filter(([k]) => r[k] && (isAdmin || !['bankName','accountNo'].includes(k)))
+        .map(([k, label]) => `${label}: ${r[k]}`);
+    botSay(lines.join('\n'));
+}
+
+function botRanks() {
+    const count = {};
+    botAll().forEach(({r}) => { const k = r.rank || 'بدون رتبة'; count[k] = (count[k] || 0) + 1; });
+    return 'الأعداد حسب الرتبة:\n' + Object.entries(count).sort((a,b) => b[1] - a[1]).map(([k,v]) => `• ${k}: ${v}`).join('\n');
+}
+
+function botDuplicates() {
+    const groups = {};
+    botAll().forEach(x => { if (x.r.nationalId) (groups[x.r.nationalId] ||= []).push(x); });
+    return botList('سجلات برقم وطني مكرر', Object.values(groups).filter(g => g.length > 1).flat());
+}
+
+function botQuick() {
+    const bar = document.getElementById('botQuick');
+    if (bar.children.length) return;
+    ['كم العدد','احصائية الرتب','ناقص الرقم الوطني','مكرر','تقرير مخصص','مساعدة'].forEach(t => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.textContent = t;
+        b.style.cssText = 'white-space:nowrap;padding:6px 10px;border:1px solid #667eea;border-radius:14px;background:#fff;color:#667eea;';
+        b.onclick = () => { botSay(t, true); const a = botAnswer(t); if (a) botSay(a); };
+        bar.appendChild(b);
+    });
+}
+
+function botSearch(q) {
+    const term = q.replace(/^ابحث( عن)?(\s+|$)/, '').trim();
+    if (!term) return 'اكتب الاسم أو الرقم.';
+    const words = term.split(/\s+/);
+    const found = botAll().filter(({r}) => {
+        const name = botNorm(r.name);
+        return words.every(w => name.includes(w)) ||
+            (/^\d+$/.test(term) && [r.id, r.nationalId, r.phone].some(v => botNorm(v).includes(term)));
+    });
+    return botList('النتائج', found);
 }
 
 function botAnswer(question) {
     const q = botNorm(question);
-    if (q.startsWith('ابحث')) {
-        const term = q.replace(/^ابحث( عن)?/, '').trim();
-        if (term.length < 2) return 'اكتب بعد كلمة «ابحث» الاسم أو الرقم.';
-        const found = [];
-        [['عسكري', militaries], ['مدني', civilians], ['شهداء وجرحى', martyrs]].forEach(([kind, list]) => list.forEach(r => {
-            if (botNorm(r.name).includes(term) || String(r.id) === term || r.nationalId === term)
-                found.push(`• ${r.name} | ${r.rank || '-'} | ${r.id} (${kind})`);
-        }));
-        if (!found.length) return 'لم أجد نتائج.';
-        return `وجدت ${found.length}:\n${found.slice(0,10).join('\n')}${found.length > 10 ? '\nاكتب الاسم بشكل أدق لرؤية الباقي.' : ''}`;
+    // كل ما ليس أمراً يعتبر بحثاً عن اسم أو رقم
+    if (!/^(كم|عدد|احصائيه|رتبه|ناقص|مكرر|مساعده|افتح|تقرير|التقرير|التقارير|تقارير|كيف|بصمه|البصمه)(\s|$)/.test(q)) return botSearch(q);
+    if (q.startsWith('احصائيه')) return botRanks();
+    if (q.startsWith('رتبه')) {
+        const rank = q.slice(4).trim();
+        return rank ? botList('أصحاب الرتبة', botAll().filter(({r}) => botNorm(r.rank) === rank)) : botRanks();
     }
+    if (q.startsWith('ناقص')) return botList('سجلات بدون رقم وطني', botAll().filter(({r}) => !r.nationalId));
+    if (q.startsWith('مكرر')) return botDuplicates();
+    if (q.startsWith('مساعده')) return 'اكتب اسماً أو رقماً للبحث، ثم اضغط على النتيجة لعرض تفاصيلها.\nواكتب «رتبة رائد» لعرض أصحاب رتبة معينة.';
     if (q.includes('مخصص')) { showReports(); openCustomReport(); botToggle(); return 'فتحت لك التقرير المخصص.'; }
     if (q.includes('تقرير') || q.includes('تقارير')) { showReports(); return 'فتحت لك صفحة التقارير.'; }
     if (q.includes('كم') || q.includes('عدد')) {
@@ -13687,7 +13866,7 @@ function botAnswer(question) {
     }
     if (q.includes('بصمه')) return 'ادخل بكلمة المرور، ثم اختر «نعم» عند ظهور سؤال تفعيل البصمة.';
     if (q.includes('اضيف') || q.includes('اضافه')) return 'من القائمة الرئيسية اختر إضافة عسكري أو مدني أو شهداء، واملأ الحقول المطلوبة (*) ثم احفظ. تحتاج إلى صلاحية الإضافة.';
-    return 'لم أفهم السؤال. جرّب: «ابحث + الاسم»، أو «كم العدد»، أو «افتح التقارير».';
+    return 'لم أفهم السؤال. جرّب: كتابة اسم أو رقم، أو «كم العدد»، أو «افتح التقارير».';
 }
 
 function botSend() {
@@ -13696,7 +13875,8 @@ function botSend() {
     if (!text || !currentUser) return;
     input.value = '';
     botSay(text, true);
-    botSay(botAnswer(text));
+    const answer = botAnswer(text);
+    if (answer) botSay(answer);
 }
 
 // يظهر المساعد بعد تسجيل الدخول فقط
