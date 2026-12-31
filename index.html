@@ -13631,5 +13631,84 @@ applyTheme(getCurrentTheme());
 }
 </style>
 
+<!-- ===== المساعد الذكي ===== -->
+<button id="botBtn" type="button" onclick="botToggle()" style="display:none;position:fixed;bottom:90px;right:16px;z-index:8000;width:54px;height:54px;border-radius:50%;border:0;background:#667eea;color:#fff;font-size:26px;box-shadow:0 4px 12px rgba(0,0,0,.3);">🤖</button>
+<div id="botBox" dir="rtl" style="display:none;position:fixed;bottom:152px;right:12px;left:12px;max-width:380px;margin-left:auto;height:55vh;z-index:8001;background:#fff;color:#222;border-radius:14px;box-shadow:0 8px 30px rgba(0,0,0,.35);flex-direction:column;overflow:hidden;">
+    <div style="background:#667eea;color:#fff;padding:10px;display:flex;justify-content:space-between;"><b>🤖 مساعد البرنامج</b><span onclick="botToggle()" style="cursor:pointer;">✖</span></div>
+    <div id="botLog" style="flex:1;overflow-y:auto;padding:10px;"></div>
+    <div style="display:flex;gap:6px;padding:8px;border-top:1px solid #ddd;">
+        <input id="botInput" placeholder="اكتب سؤالك..." style="flex:1;padding:9px;" onkeydown="if(event.key==='Enter')botSend()">
+        <button type="button" class="btn" onclick="botSend()">إرسال</button>
+    </div>
+</div>
+<script>
+const botNorm = t => String(t || '').replace(/[أإآ]/g,'ا').replace(/ة/g,'ه').replace(/ى/g,'ي').replace(/[\u064B-\u0652؟?.]/g,'').replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).trim();
+
+function botSay(text, mine) {
+    const d = document.createElement('div');
+    d.textContent = text;
+    d.style.cssText = `white-space:pre-line;padding:8px 10px;border-radius:10px;margin:5px 0;background:${mine?'#e6e9ff':'#f1f1f1'};`;
+    const log = document.getElementById('botLog');
+    log.appendChild(d);
+    log.scrollTop = log.scrollHeight;
+}
+
+function botToggle() {
+    const box = document.getElementById('botBox');
+    const open = box.style.display === 'none';
+    box.style.display = open ? 'flex' : 'none';
+    if (open && !document.getElementById('botLog').children.length)
+        botSay('أهلاً بك. جرّب:\n• كم عدد الشهداء؟\n• ابحث محمد\n• ابحث 1234\n• افتح التقارير\n• تقرير مخصص\n• كيف أضيف سجل؟');
+}
+
+function botAnswer(question) {
+    const q = botNorm(question);
+    if (q.startsWith('ابحث')) {
+        const term = q.replace(/^ابحث( عن)?/, '').trim();
+        if (term.length < 2) return 'اكتب بعد كلمة «ابحث» الاسم أو الرقم.';
+        const found = [];
+        [['عسكري', militaries], ['مدني', civilians], ['شهداء وجرحى', martyrs]].forEach(([kind, list]) => list.forEach(r => {
+            if (botNorm(r.name).includes(term) || String(r.id) === term || r.nationalId === term)
+                found.push(`• ${r.name} | ${r.rank || '-'} | ${r.id} (${kind})`);
+        }));
+        if (!found.length) return 'لم أجد نتائج.';
+        return `وجدت ${found.length}:\n${found.slice(0,10).join('\n')}${found.length > 10 ? '\nاكتب الاسم بشكل أدق لرؤية الباقي.' : ''}`;
+    }
+    if (q.includes('مخصص')) { showReports(); openCustomReport(); botToggle(); return 'فتحت لك التقرير المخصص.'; }
+    if (q.includes('تقرير') || q.includes('تقارير')) { showReports(); return 'فتحت لك صفحة التقارير.'; }
+    if (q.includes('كم') || q.includes('عدد')) {
+        const dead = martyrs.filter(m => ['شهيد.','شهيد عمليات','شهيد واجب'].includes(m.status)).length;
+        const hurt = martyrs.filter(m => isInjuredStatus(m.status)).length;
+        if (q.includes('شهيد') || q.includes('شهدا')) return `عدد الشهداء: ${dead}`;
+        if (q.includes('جريح') || q.includes('جرحي')) return `عدد الجرحى: ${hurt}`;
+        if (q.includes('عسكري')) return `عدد العسكريين: ${militaries.length}`;
+        if (q.includes('مدني')) return `عدد المدنيين: ${civilians.length}`;
+        return `العسكريون: ${militaries.length}\nالمدنيون: ${civilians.length}\nالشهداء: ${dead}\nالجرحى: ${hurt}`;
+    }
+    if (q.includes('بصمه')) return 'ادخل بكلمة المرور، ثم اختر «نعم» عند ظهور سؤال تفعيل البصمة.';
+    if (q.includes('اضيف') || q.includes('اضافه')) return 'من القائمة الرئيسية اختر إضافة عسكري أو مدني أو شهداء، واملأ الحقول المطلوبة (*) ثم احفظ. تحتاج إلى صلاحية الإضافة.';
+    return 'لم أفهم السؤال. جرّب: «ابحث + الاسم»، أو «كم العدد»، أو «افتح التقارير».';
+}
+
+function botSend() {
+    const input = document.getElementById('botInput');
+    const text = input.value.trim();
+    if (!text || !currentUser) return;
+    input.value = '';
+    botSay(text, true);
+    botSay(botAnswer(text));
+}
+
+// يظهر المساعد بعد تسجيل الدخول فقط
+setInterval(() => {
+    const login = document.getElementById('loginPage');
+    const show = !!currentUser && login && getComputedStyle(login).display === 'none';
+    document.getElementById('botBtn').style.display = show ? 'block' : 'none';
+    if (!show) {
+        document.getElementById('botBox').style.display = 'none';
+        document.getElementById('botLog').textContent = '';
+    }
+}, 1000);
+</script>
 </body>
 </html>
