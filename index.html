@@ -13620,7 +13620,9 @@ async function faceStep(user) {
     try {
         data = (await database.ref('/faceData/' + user.id).once('value')).val();
     } catch (e) {
-        return false;
+        console.error(e);
+        // القواعد تمنع faceData: الميزة غير مهيأة، فيستمر الدخول بكلمة المرور
+        return String(e.code || e.message).toUpperCase().includes('PERMISSION_DENIED');
     }
     if (!data) return true; // لم يُسجَّل وجه لهذا المستخدم
     hideLoadingOverlay();
