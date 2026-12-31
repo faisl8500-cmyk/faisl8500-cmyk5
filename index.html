@@ -3189,7 +3189,7 @@ html[data-theme="default"] #loginPage {
             <div class="lg-or">أو</div>
             <div class="lg-alt">
                 <button type="button" id="biometricBtn" onclick="loginWithBiometric()" class="login-qr-btn" style="display:none;">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3"/><path d="M9 9v1M15 9v1M12 9v4h-1M9 16c2 1.5 4 1.5 6 0"/></svg>بصمة الوجه
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4"/><path d="M14 13.12c0 2.38 0 6.38-1 8.88"/><path d="M17.29 21.02c.12-.6.43-2.3.5-3.02"/><path d="M2 12a10 10 0 0 1 18-6"/><path d="M21.8 16c.2-2 .13-5.35 0-6"/><path d="M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2"/><path d="M8.65 22c.21-.66.45-1.32.57-2"/><path d="M9 6.8a6 6 0 0 1 9 5.2v2"/></svg>البصمة
                 </button>
                 <button type="button" onclick="openCameraScanner('login')" class="login-qr-btn">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v.01M14 20h3M20 17v4"/></svg>رمز QR
@@ -5409,10 +5409,7 @@ async function loginWithBiometric() {
     // ابحث عن بيانات بصمة محفوظة
     const lastUserId = localStorage.getItem('biometric_last_user');
     if (!lastUserId) {
-        Object.keys(localStorage)
-            .filter(k => k.startsWith('biometric_declined_'))
-            .forEach(k => localStorage.removeItem(k));
-        showMessage('⚠️ لم يتم تفعيل بصمة الوجه بعد. ادخل بكلمة المرور أولاً ثم اضغط «نعم» عند سؤالك عن التفعيل.', true);
+        showMessage('⚠️ لم يتم تسجيل بصمة بعد. ادخل بكلمة المرور أولاً ثم فعّل البصمة من إعداداتك.', true);
         return;
     }
 
@@ -5481,15 +5478,14 @@ async function promptBiometricRegistration(userId, username) {
 
     setTimeout(() => {
         showConfirmModal(
-            '🙂 هل تريد تفعيل الدخول ببصمة الوجه لهذا الجهاز؟\nبعد التفعيل لن تحتاج لكلمة المرور في المرات القادمة.',
-            async (confirmed) => {
-                if (!confirmed) {
-                    localStorage.setItem('biometric_declined_' + userId, '1');
-                    return;
-                }
+            '👆 هل تريد تفعيل الدخول بالبصمة لهذا الجهاز؟\nبعد التفعيل لن تحتاج لكلمة المرور في المرات القادمة.',
+            async () => {
                 const ok = await registerBiometric(userId, username);
                 if (ok) showMessage('✅ تم تفعيل الدخول بالبصمة بنجاح');
                 else showMessage('❌ تعذر تفعيل البصمة على هذا الجهاز', true);
+            },
+            () => {
+                localStorage.setItem('biometric_declined_' + userId, '1');
             }
         );
     }, 1500);
@@ -5561,12 +5557,6 @@ async function login() {
     }
     
     if (user && user.password === password && user.status === 'active') {
-        if (!(await faceStep(user))) {
-            hideLoadingOverlay();
-            document.getElementById('errorMessage').style.display = 'block';
-            document.getElementById('errorMessage').textContent = 'لم يكتمل التحقق من الوجه';
-            return;
-        }
         updateLoadingStatus('جارٍ تسجيل الدخول...', 80);
         
         resetLoginAttempts(username);
@@ -5872,7 +5862,6 @@ function displayUsersList() {
             <td>
                 <button class="btn btn-edit" onclick="editUser('${user.id}')" title="تعديل الصلاحية">✏️</button>
                 <button class="btn" onclick="showChangePasswordModal('${user.id}')" title="تغيير كلمة المرور" style="background:#d69e2e; color:#fff;">🔑</button>
-                <button class="btn" onclick="manageFace('${user.id}')" title="التحقق من الوجه" style="background:#2b6cb0; color:#fff;">🙂</button>
                 <button class="btn" onclick="showUserQRCode('${user.id}')" title="كيو آر تسجيل الدخول" style="background:#2d3748; color:#fff;">📱</button>
                 ${isLocked && user.role !== 'admin' && !isBlockedUser ? `<button class="btn btn-unlock" onclick="unlockUserFromList('${user.username}')" title="فك التجميد">🔓</button>` : ''}
                 ${user.username !== 'فيصل' ? `
@@ -13533,132 +13522,6 @@ applyTheme(getCurrentTheme());
     100% { top: %; }
 }
 </style>
-
-
-<!-- ========== التحقق من الوجه (خطوة ثانية) ========== -->
-<script>
-const FACE_LIB = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15';
-let _faceReady = null;
-
-function loadFaceLib() {
-    if (!_faceReady) _faceReady = (async () => {
-        await new Promise((ok, fail) => {
-            const s = document.createElement('script');
-            s.src = FACE_LIB + '/dist/face-api.js';
-            s.onload = ok; s.onerror = fail;
-            document.head.appendChild(s);
-        });
-        const url = FACE_LIB + '/model';
-        await Promise.all([
-            faceapi.nets.tinyFaceDetector.loadFromUri(url),
-            faceapi.nets.faceLandmark68Net.loadFromUri(url),
-            faceapi.nets.faceRecognitionNet.loadFromUri(url)
-        ]);
-    })().catch(e => { _faceReady = null; throw e; });
-    return _faceReady;
-}
-
-// يفتح الكاميرا: بدون saved يسجل الوجه، ومع saved يطابقه
-function faceCamera(title, saved) {
-    return new Promise(resolve => {
-        const box = document.createElement('div');
-        box.style.cssText = 'position:fixed;inset:0;z-index:100000;background:rgba(0,0,0,.93);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:20px;color:#fff;text-align:center;';
-        box.innerHTML = '<h3></h3><video autoplay playsinline muted style="width:100%;max-width:360px;border-radius:16px;transform:scaleX(-1);"></video><p>جارٍ التحميل...</p><button type="button" style="padding:12px 32px;border:0;border-radius:10px;background:#e53e3e;color:#fff;font-size:15px;">إلغاء</button>';
-        box.querySelector('h3').textContent = title;
-        document.body.appendChild(box);
-        const video = box.querySelector('video'), status = box.querySelector('p');
-        let stream = null, done = false;
-        const finish = result => {
-            if (done) return;
-            done = true;
-            if (stream) stream.getTracks().forEach(t => t.stop());
-            box.remove();
-            resolve(result);
-        };
-        box.querySelector('button').onclick = () => finish(null);
-
-        (async () => {
-            await loadFaceLib();
-            stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' } });
-            if (done) { stream.getTracks().forEach(t => t.stop()); return; }
-            video.srcObject = stream;
-            await video.play();
-            status.textContent = 'انظر إلى الكاميرا';
-            const samples = [], end = Date.now() + 30000;
-            let matches = 0;
-            while (!done && Date.now() < end) {
-                const faces = await faceapi.detectAllFaces(video, new faceapi.TinyFaceDetectorOptions())
-                    .withFaceLandmarks().withFaceDescriptors();
-                if (done) return;
-                if (faces.length !== 1) {
-                    status.textContent = faces.length ? 'يجب أن يظهر وجه واحد فقط' : 'لم يظهر وجه، اقترب وحسّن الإضاءة';
-                    matches = 0;
-                } else if (saved) {
-                    const distance = faceapi.euclideanDistance(faces[0].descriptor, saved);
-                    matches = distance < 0.5 ? matches + 1 : 0;
-                    status.textContent = matches ? 'جارٍ التأكيد...' : 'الوجه غير مطابق';
-                    if (matches >= 3) return finish(true);
-                } else {
-                    samples.push(Array.from(faces[0].descriptor));
-                    status.textContent = 'جارٍ التسجيل ' + samples.length + ' من 5';
-                    if (samples.length === 5)
-                        return finish(samples[0].map((_, i) => samples.reduce((sum, d) => sum + d[i], 0) / 5));
-                }
-                await new Promise(r => setTimeout(r, 300));
-            }
-            finish(null);
-        })().catch(e => {
-            console.error(e);
-            status.textContent = 'تعذر تشغيل الكاميرا أو تحميل ملفات التعرف. اضغط إلغاء.';
-        });
-    });
-}
-
-// يُستدعى من login() بعد صحة كلمة المرور
-async function faceStep(user) {
-    let data;
-    try {
-        data = (await database.ref('/faceData/' + user.id).once('value')).val();
-    } catch (e) {
-        console.error(e);
-        // القواعد تمنع faceData: الميزة غير مهيأة، فيستمر الدخول بكلمة المرور
-        return String(e.code || e.message).toUpperCase().includes('PERMISSION_DENIED');
-    }
-    if (!data) return true; // لم يُسجَّل وجه لهذا المستخدم
-    hideLoadingOverlay();
-    const ok = await faceCamera('تحقق من الوجه', data.descriptor);
-    if (ok) showLoadingOverlay('جارٍ تسجيل الدخول...', 80);
-    return ok === true;
-}
-
-// زر المدير في صفحة المستخدمين: تسجيل أو إيقاف
-async function manageFace(userId) {
-    if (!currentUser || currentUser.role !== 'admin') return;
-    const user = users.find(u => u.id === userId);
-    if (!user) return;
-    const ref = database.ref('/faceData/' + userId);
-    const enroll = async () => {
-        const descriptor = await faceCamera('تسجيل وجه: ' + user.username, null);
-        if (!descriptor) return;
-        try {
-            await ref.set({ descriptor });
-            showMessage('✅ تم تسجيل الوجه');
-        } catch (e) {
-            showMessage('❌ تعذر حفظ الوجه', true);
-        }
-    };
-    try {
-        if (!(await ref.once('value')).exists()) return enroll();
-        showConfirmModal('التحقق من الوجه مفعّل للمستخدم "' + user.username + '". هل تريد إيقافه؟ (لإعادة التسجيل أوقفه ثم اضغط الزر من جديد)', async yes => {
-            if (!yes) return;
-            await ref.remove();
-            showMessage('تم إيقاف التحقق من الوجه');
-        });
-    } catch (e) {
-        showMessage('❌ تعذر الاتصال بقاعدة البيانات', true);
-    }
-}
-</script>
 
 </body>
 </html>
