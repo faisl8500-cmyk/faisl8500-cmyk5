@@ -3930,6 +3930,10 @@ html[data-theme="default"] #loginPage {
                         <span class="report-btn-icon">🕊️</span>
                         تقارير الشهداء والجرحى
                     </button>
+                    <button class="report-btn branch-btn" onclick="openCustomReport()">
+                        <span class="report-btn-icon">🧩</span>
+                        تقرير عام مخصص
+                    </button>
                 </div>
 
                 <div id="reportFilterPanel" class="report-filter-panel">
@@ -7736,6 +7740,80 @@ function showMilitarySummary() {
 let reportSourceHeaders = [];
 let reportSourceRows = [];
 
+// ===== التقرير العام المخصص =====
+const CR_COMMON = {id:'الرقم',rank:'الرتبة',name:'الاسم',nationalId:'الرقم الوطني',motherName:'اسم الأم',maritalStatus:'الحالة الاجتماعية',birthDate:'تاريخ الميلاد',address:'العنوان',phone:'الهاتف',recordNo:'رقم السجل',promotionRank:'رتبة الترقية'};
+const CR_STAFF = {...CR_COMMON,lastPromotionDate:'تاريخ آخر ترقية',decisionInfo:'بيانات القرار',idCardNumber:'رقم البطاقة',passportNumber:'رقم جواز السفر',birthPlace:'مكان الميلاد'};
+const CR_SOURCES = {
+    military: {label:'العسكريين', data:()=>militaries, fields:CR_STAFF},
+    civilian: {label:'المدنيين', data:()=>civilians, fields:CR_STAFF},
+    martyr: {label:'الشهداء والجرحى', data:()=>martyrs, fields:{...CR_COMMON,status:'الصفة',eventDate:'تاريخ الحادثة',location:'الموقع',legalMemoNo:'رقم المذكرة القانونية',legalMemoDate:'تاريخ المذكرة',attestationNo:'رقم الشهادة',attestationDate:'تاريخ الشهادة',promotionDueDate:'تاريخ استحقاق الترقية',promotionDecisionNo:'رقم قرار الترقية',agentName:'اسم الوكيل',bankName:'اسم البنك',accountNo:'رقم الحساب',employmentStatus:'الحالة الوظيفية',salaryType:'نوع المرتب'}}
+};
+let crSource = 'military', crList = [];
+const crEsc = v => String(v).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+function openCustomReport() {
+    document.getElementById('crModal')?.remove();
+    const m = document.createElement('div');
+    m.id = 'crModal';
+    m.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9000;display:flex;align-items:center;justify-content:center;padding:12px;';
+    m.innerHTML = `<div dir="rtl" style="background:#fff;color:#222;border-radius:12px;padding:14px;width:100%;max-width:480px;max-height:90vh;display:flex;flex-direction:column;gap:8px;">
+        <b>🧩 تقرير عام مخصص</b>
+        <input id="crTitle" placeholder="اكتب عنوان التقرير" style="padding:9px;">
+        <select id="crSource" onchange="crLoad(this.value)" style="padding:9px;">${Object.entries(CR_SOURCES).map(([k,v])=>`<option value="${k}">${v.label}</option>`).join('')}</select>
+        <small>اختر الحقول، ورتبها بالأسهم، وحدد عرض العمود</small>
+        <div id="crFields" style="overflow-y:auto;flex:1;min-height:120px;"></div>
+        <div style="display:flex;gap:8px;"><button class="btn" onclick="crGenerate()">📊 عرض التقرير</button><button class="btn btn-back" onclick="document.getElementById('crModal').remove()">إلغاء</button></div>
+    </div>`;
+    document.body.appendChild(m);
+    document.getElementById('crSource').value = crSource;
+    crLoad(crSource);
+}
+
+function crLoad(source) {
+    crSource = source;
+    const fields = CR_SOURCES[source].fields;
+    let saved = null;
+    try { saved = JSON.parse(localStorage.getItem('customReport_' + source)); } catch(e) {}
+    const list = ((saved && saved.list) || []).filter(f => fields[f.key]);
+    Object.keys(fields).forEach(key => {
+        if (!list.some(f => f.key === key)) list.push({key, on: !saved && ['id','rank','name'].includes(key), width: ''});
+    });
+    crList = list;
+    document.getElementById('crTitle').value = (saved && saved.title) || '';
+    crDraw();
+}
+
+function crDraw() {
+    const fields = CR_SOURCES[crSource].fields;
+    document.getElementById('crFields').innerHTML = crList.map((f,i) => `<div style="display:flex;align-items:center;gap:6px;padding:5px 0;border-bottom:1px solid #eee;">
+        <label style="flex:1;"><input type="checkbox" ${f.on?'checked':''} onchange="crList[${i}].on=this.checked"> ${fields[f.key]}</label>
+        <select onchange="crList[${i}].width=this.value">${[['','تلقائي'],['60px','ضيق'],['130px','متوسط'],['230px','واسع']].map(([v,t])=>`<option value="${v}" ${f.width===v?'selected':''}>${t}</option>`).join('')}</select>
+        <button type="button" onclick="crMove(${i},-1)">⬆️</button><button type="button" onclick="crMove(${i},1)">⬇️</button>
+    </div>`).join('');
+}
+
+function crMove(i, step) {
+    const j = i + step;
+    if (j < 0 || j >= crList.length) return;
+    [crList[i], crList[j]] = [crList[j], crList[i]];
+    crDraw();
+}
+
+function crGenerate() {
+    const chosen = crList.filter(f => f.on);
+    if (!chosen.length) { showMessage('اختر حقلاً واحداً على الأقل', true); return; }
+    const src = CR_SOURCES[crSource];
+    const title = document.getElementById('crTitle').value.trim();
+    try { localStorage.setItem('customReport_' + crSource, JSON.stringify({title, list: crList})); } catch(e) {}
+    currentReportTitle = crEsc(title || 'تقرير ' + src.label);
+    const headers = ['م', ...chosen.map(f => src.fields[f.key])];
+    const data = [...src.data()].sort((a,b) => parseInt(a.id) - parseInt(b.id));
+    const rows = data.map((r,i) => [i + 1, ...chosen.map(f => crEsc(r[f.key] || '-'))]);
+    window._crWidths = {headers: headers.join('|'), list: ['40px', ...chosen.map(f => f.width)]};
+    document.getElementById('crModal').remove();
+    showReportTable(headers, rows);
+}
+
 function showReportTable(headers, rows) {
     reportSourceHeaders = headers.slice();
     reportSourceRows = rows.map(row => row.slice());
@@ -7865,8 +7943,9 @@ function renderReportTable(headers, rows) {
     let firstName = '';
     let lastName = '';
     if (rows.length > 0) {
-        firstName = (rows[0][3] || '').toString().replace(/<[^>]*>/g, '').trim();
-        lastName = (rows[rows.length - 1][3] || '').toString().replace(/<[^>]*>/g, '').trim();
+        const n = headers.indexOf('الاسم');
+        firstName = (rows[0][n] || '').toString().replace(/<[^>]*>/g, '').trim();
+        lastName = (rows[rows.length - 1][n] || '').toString().replace(/<[^>]*>/g, '').trim();
     }
     
     const qrId = 'qrcode_' + Date.now();
@@ -7882,7 +7961,11 @@ function renderReportTable(headers, rows) {
 </div>`;
 
     html += `<div class="report-title" style="text-align: center; white-space: pre-line; font-size: 18px; font-weight: bold; margin-bottom: 15px;">${currentReportTitle}</div>`;
-    html += `<div style="overflow-x:auto;"><table class="report-table"><thead><tr>${headers.map(h => `<th>${h}</th>`).join('')}</thead><tbody>`;
+    html += `<div style="overflow-x:auto;"><table class="report-table"><thead><tr>${headers.map((h, i) => {
+        const c = window._crWidths;
+        const w = c && c.headers === headers.join('|') ? c.list[i] : '';
+        return w ? `<th style="width:${w};min-width:${w};">${h}</th>` : `<th>${h}</th>`;
+    }).join('')}</thead><tbody>`;
     
     if (rows.length === 0) {
         html += `<tr><td colspan="${headers.length}" style="text-align:center; padding: 20px;">لا توجد بيانات متطابقة</td></tr>`;
@@ -8424,12 +8507,13 @@ function printReport() {
     var lastName = '';
     var tableRows = document.querySelectorAll('#reportContent .report-table tbody tr');
     if (tableRows.length > 0) {
+        var nameIndex = Array.from(document.querySelectorAll('#reportContent .report-table thead th')).findIndex(th => th.textContent.trim() === 'الاسم');
         var firstRow = tableRows[0];
         var lastRow = tableRows[tableRows.length - 1];
         var firstCells = firstRow.querySelectorAll('td');
         var lastCells = lastRow.querySelectorAll('td');
-        if (firstCells.length >= 4) firstName = firstCells[3].textContent.trim();
-        if (lastCells.length >= 4) lastName = lastCells[3].textContent.trim();
+        if (firstCells[nameIndex]) firstName = firstCells[nameIndex].textContent.trim();
+        if (lastCells[nameIndex]) lastName = lastCells[nameIndex].textContent.trim();
     }
 
     const printUserName = currentUser ? currentUser.name : 'مستخدم';
